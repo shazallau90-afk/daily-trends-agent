@@ -47,7 +47,7 @@ def fetch_stories(hours=36, per_feed=8):
 
 
 def pick_top_five(stories):
-    client = genai.Client()  # reads GEMINI_API_KEY
+    client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))
     news = [{k: s[k] for k in ("id", "source", "title", "summary")} for s in stories]
     prompt = (
         "You write a daily trends digest for a tech brand's social media team.\n"
