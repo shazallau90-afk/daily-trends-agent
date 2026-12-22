@@ -14,3 +14,10 @@ Reads 5 tech news feeds (TechCrunch, The Verge, Ars Technica, Wired, Engadget) a
     python agent.py
 
 Never commit your API key. On GitHub, store it as an Actions secret named `GEMINI_API_KEY`.
+## Guardrails
+- Step limit: max 6 model calls per run (MAX_STEPS)
+- Allowed tools: fetch_trends, gemini_pick, publish_digest only
+- Cost cap: stops if token cost goes above MAX_COST_USD (default $0.05)
+- Human approval: publish_digest asks y/n before saving. Scheduled runs use AUTO_APPROVE=1 on purpose.
+
+Demo: run `python demo_guardrails.py`.
