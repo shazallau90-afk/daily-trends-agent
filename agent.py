@@ -10,7 +10,7 @@ from pathlib import Path
 import feedparser
 from google import genai
 from google.genai import errors, types
-
+from guardrails import Guard, GuardrailError
 FEEDS = {
     "TechCrunch": "https://techcrunch.com/feed/",
     "The Verge": "https://www.theverge.com/rss/index.xml",
@@ -47,7 +47,7 @@ def fetch_stories(hours=36, per_feed=8):
     return stories
 
 
-def pick_top_five(stories):
+def pick_top_five(stories, guard):
     client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))  # reads GEMINI_API_KEY
     news = [{k: s[k] for k in ("id", "source", "title", "summary")} for s in stories]
     prompt = (
@@ -63,8 +63,14 @@ def pick_top_five(stories):
     last_error = None
     for attempt in range(3):
         for model in MODELS:
+            guard.check_step()  # guardrail 1
             try:
                 response = client.models.generate_content(model=model, contents=prompt, config=config)
+                usage = response.usage_metadata
+                guard.add_usage(  # guardrail 3
+                    usage.prompt_token_count or 0,
+                    usage.candidates_token_count or 0,
+                )
                 return json.loads(response.text)
             except errors.APIError as err:
                 last_error = err
@@ -91,13 +97,27 @@ def build_digest(picks, stories):
 def main():
     if not os.getenv("GEMINI_API_KEY"):
         sys.exit("GEMINI_API_KEY is not set")
-    stories = fetch_stories()
-    if len(stories) < 5:
-        sys.exit("Not enough fresh stories found")
-    today, digest = build_digest(pick_top_five(stories), stories)
-    Path("digests").mkdir(exist_ok=True)
-    Path(f"digests/{today}.md").write_text(digest, encoding="utf-8")
-    print(digest)
+    guard = Guard()
+    try:
+        guard.check_tool("fetch_trends")  # guardrail 2
+        stories = fetch_stories()
+        if len(stories) < 5:
+            sys.exit("Not enough fresh stories found")
+
+        guard.check_tool("gemini_pick")  # guardrail 2
+        picks = pick_top_five(stories, guard)
+        today, digest = build_digest(picks, stories)
+        print(digest)
+
+        guard.check_tool("publish_digest")  # guardrail 2
+        if not guard.approve("publish_digest", {"file": f"digests/{today}.md"}):  # guardrail 4
+            print("Digest NOT published: approval denied")
+            return
+        Path("digests").mkdir(exist_ok=True)
+        Path(f"digests/{today}.md").write_text(digest, encoding="utf-8")
+        print(f"Saved digests/{today}.md")
+    except GuardrailError as e:
+        sys.exit(f"STOPPED BY GUARDRAIL: {e}")
 
 
 if __name__ == "__main__":
